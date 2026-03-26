@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>学習クイズ</title>
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#4a90e2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+/* ======== 全体デザイン（医療系 青×白） ======== */
+body {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  background: #eef4ff;
+  padding: 15px;
+  color: #333;
+  margin: 0;
+}
+
+/* ======== カード（白背景＋影） ======== */
+.card {
+  background: #ffffff;
+  padding: 20px;
+  border-radius: 14px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+}
+
+/* ======== ボタン ======== */
+button {
+  width: 100%;
+  padding: 14px;
+  margin: 8px 0;
+  border-radius: 10px;
+  border: 1px solid #4a90e2;
+  background: #f0f6ff;
+  font-size: 1.1rem;
+  transition: 0.15s;
+}
+
+button:hover {
+  background: #e2edff;
+}
+
+/* ======== 正解・不正解 ======== */
+.correct {
+  background: #d4f4dd !important;
+  border-color: #2ecc71 !important;
+}
+
+.wrong {
+  background: #f8d7da !important;
+  border-color: #e74c3c !important;
+}
+
+/* ======== 画像（角丸＋影） ======== */
+.img {
+  width: 100%;
+  max-width: 320px;
+  margin-top: 12px;
+  border-radius: 12px;
+  box-shadow: 0 2px 4px rgba(0,0,0,0.15);
+}
+
+/* ======== カテゴリ横スクロール ======== */
+.card-buttons {
+  display: flex;
+  overflow-x: auto;
+  gap: 10px;
+  padding-bottom: 5px;
+}
+
+.card-buttons button {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 10px 18px;
+  white-space: nowrap;
+}
+
+/* ======== 検索バー ======== */
+.search-box {
+  width: 100%;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #ccc;
+  font-size: 1.1rem;
+}
+
+/* ======== 印刷用 ======== */
+@media print {
+  button { display: none; }
+  body { background: white; }
+  .print-item { page-break-inside: avoid; margin-bottom: 20px; }
+}
+</style>
+</head>
+
+<body>
+
+<!-- ======== ホームに戻る ======== -->
+<div class="card">
+  <button onclick="goHome()" style="background:#e2edff;">🏠 ホームに戻る</button>
+</div>
+
+<!-- ======== 出題エリア ======== -->
+<div class="card">
+  <h3 id="modeTitle"></h3>
+  <p id="question"></p>
+  <div id="choices"></div>
+  <p id="result"></p>
+  <p id="explanation"></p>
+  <img id="quizImage" class="img" style="display:none;">
+  <button onclick="nextQuestion()">次の問題</button>
+  <button onclick="toggleBookmark()">★ ブックマーク</button>
+</div>
+
+<!-- ======== タグ複数選択（横スクロール） ======== -->
+<div class="card card-buttons">
+  <button onclick="toggleTag('heart')">心不全</button>
+  <button onclick="toggleTag('nutrition')">栄養</button>
+  <button onclick="toggleTag('echo')">心エコー</button>
+  <button onclick="toggleTag('renal')">腎臓</button>
+  <button onclick="toggleTag('drug')">薬理</button>
+</div>
+
+<!-- ======== 検索バー ======== -->
+<div class="card">
+  <input 
+    type="text" 
+    id="searchInput" 
+    class="search-box"
+    placeholder="キーワードで検索（例：心不全、利尿薬、BNP）"
+    oninput="searchQuestions()"
+  >
+</div>
+
+<!-- ======== 復習・ブックマーク・忘却曲線 ======== -->
+<div class="card">
+  <button onclick="showReview('all')">全問題まとめ</button>
+  <button onclick="showReview('wrong')">間違いまとめ</button>
+  <button onclick="showBookmarks()">ブックマーク</button>
+  <button onclick="loadTodayReview()">今日の復習（忘却曲線）</button>
+  <button onclick="printReview()">印刷 / PDF</button>
+</div>
+
+<!-- ======== 正答率グラフ ======== -->
+<div class="card">
+  <h3>正答率</h3>
+  <canvas id="scoreChart" style="height:200px;"></canvas>
+</div>
+
+<!-- ======== 問題追加（編集画面） ======== -->
+<div class="card">
+  <h3>問題追加</h3>
+  <input id="newQ" placeholder="問題文" class="search-box">
+  <input id="newC1" placeholder="選択肢1" class="search-box">
+  <input id="newC2" placeholder="選択肢2" class="search-box">
+  <input id="newC3" placeholder="選択肢3" class="search-box">
+  <input id="newC4" placeholder="選択肢4" class="search-box">
+  <input id="newCorrect" placeholder="正解" class="search-box">
+  <input id="newCategory" placeholder="カテゴリ" class="search-box">
+  <input id="newExplanation" placeholder="解説" class="search-box">
+  <button onclick="addQuestion()">追加</button>
+</div>
+
+<!-- ======== インポート / エクスポート ======== -->
+<div class="card">
+  <button onclick="exportJSON()">JSON エクスポート</button>
+  <input type="file" id="importFile" onchange="importJSON()">
+</div>
+
+<!-- ======== 復習表示エリア ======== -->
+<div id="reviewArea" class="card" style="display:none;"></div>
+
+<script>
+/* =========================================================
+   データ（初期問題）
+   ※ 必要に応じて増やしてください
+========================================================= */
+let quiz = [
+  {
+    category: "heart",
+    q: "心不全の塩分制限は？",
+    choices: ["3g未満","6g未満","10g未満","制限なし"],
+    correct: "6g未満",
+    explanation: "一般的に6g/日未満が推奨される"
+  },
+  {
+    category: "echo",
+    q: "この所見で考えるのは？",
+    choices: ["正常","心不全","弁膜症","心肥大"],
+    correct: "心不全",
+    explanation: "左室機能低下を示唆",
+    image: "https://via.placeholder.com/300"
+  }
+];
+
+/* =========================================================
+   状態管理
+========================================================= */
+let currentQuiz = [];
+let current = 0;
+let correctCount = 0;
+let answerCount = 0;
+
+let wrongList = JSON.parse(localStorage.getItem("wrongList")) || [];
+let bookmarks = JSON.parse(localStorage.getItem("bookmarks")) || [];
+let reviewSchedule = JSON.parse(localStorage.getItem("reviewSchedule")) || {};
+
+let selectedTags = new Set();
+let currentMode = "all";
+
+/* =========================================================
+   Fisher–Yates シャッフル（偏り防止）
+========================================================= */
+function shuffle(array) {
+  let a = [...array];
+  for (let i = a.length - 1; i > 0; i--) {
+    let j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/* =========================================================
+   モード切替
+========================================================= */
+function setMode(m) {
+  currentMode = m;
+
+  if (m === "wrong") {
+    currentQuiz = quiz.filter(q => wrongList.includes(q.q));
+  } else if (m === "bookmark") {
+    currentQuiz = quiz.filter(q => bookmarks.includes(q.q));
+  } else {
+    currentQuiz = [...quiz];
+  }
+
+  currentQuiz = shuffle(currentQuiz);
+  current = 0;
+  loadQuestion();
+}
+
+/* =========================================================
+   タグ複数選択
+========================================================= */
+function toggleTag(tag) {
+  if (selectedTags.has(tag)) {
+    selectedTags.delete(tag);
+  } else {
+    selectedTags.add(tag);
+  }
+  filterByTags();
+}
+
+function filterByTags() {
+  if (selectedTags.size === 0) {
+    currentQuiz = [...quiz];
+  } else {
+    currentQuiz = quiz.filter(q => selectedTags.has(q.category));
+  }
+  currentQuiz = shuffle(currentQuiz);
+  current = 0;
+  loadQuestion();
+}
+
+/* =========================================================
+   検索機能
+========================================================= */
+function searchQuestions() {
+  let keyword = document.getElementById("searchInput").value.trim();
+
+  if (keyword === "") {
+    setMode(currentMode);
+    return;
+  }
+
+  currentQuiz = quiz.filter(q =>
+    q.q.includes(keyword) ||
+    q.explanation.includes(keyword) ||
+    q.choices.some(c => c.includes(keyword))
+  );
+
+  current = 0;
+  loadQuestion();
+}
+
+/* =========================================================
+   出題処理
+========================================================= */
+function loadQuestion() {
+  if (currentQuiz.length === 0) {
+    document.getElementById("question").innerText = "問題なし";
+    document.getElementById("choices").innerHTML = "";
+    return;
+  }
+
+  let q = currentQuiz[current];
+  document.getElementById("question").innerText = q.q;
+
+  let div = document.getElementById("choices");
+  div.innerHTML = "";
+
+  shuffle(q.choices).forEach(c => {
+    let b = document.createElement("button");
+    b.innerText = c;
+    b.onclick = () => checkAnswer(c, q.correct, q.explanation, b);
+    div.appendChild(b);
+  });
+
+  document.getElementById("result").innerText = "";
+  document.getElementById("explanation").innerText = "";
+  document.getElementById("quizImage").style.display = "none";
+}
+
+/* =========================================================
+   回答処理
+========================================================= */
+function checkAnswer(s, correct, ex, b) {
+  answerCount++;
+
+  if (s === correct) {
+    correctCount++;
+    b.classList.add("correct");
+    document.getElementById("result").innerText = "正解";
+  } else {
+    b.classList.add("wrong");
+    document.getElementById("result").innerText = "不正解";
+
+    if (!wrongList.includes(currentQuiz[current].q)) {
+      wrongList.push(currentQuiz[current].q);
+      localStorage.setItem("wrongList", JSON.stringify(wrongList));
+    }
+
+    scheduleReview(currentQuiz[current].q);
+  }
+
+  document.getElementById("explanation").innerText = ex;
+
+  if (currentQuiz[current].image) {
+    let img = document.getElementById("quizImage");
+    img.src = currentQuiz[current].image;
+    img.style.display = "block";
+  }
+
+  updateChart();
+}
+
+/* =========================================================
+   次の問題
+========================================================= */
+function nextQuestion() {
+  current = (current + 1) % currentQuiz.length;
+  loadQuestion();
+}
+
+/* =========================================================
+   スワイプで次の問題へ
+========================================================= */
+let startX = 0;
+
+document.addEventListener("touchstart", e => {
+  startX = e.touches[0].clientX;
+});
+
+document.addEventListener("touchend", e => {
+  let endX = e.changedTouches[0].clientX;
+  if (endX - startX < -50) nextQuestion();
+});
+
+/* =========================================================
+   ブックマーク
+========================================================= */
+function toggleBookmark() {
+  let q = currentQuiz[current].q;
+
+  if (bookmarks.includes(q)) {
+    bookmarks = bookmarks.filter(x => x !== q);
+  } else {
+    bookmarks.push(q);
+  }
+
+  localStorage.setItem("bookmarks", JSON.stringify(bookmarks));
+}
+
+function showBookmarks() {
+  currentQuiz = quiz.filter(q => bookmarks.includes(q.q));
+  current = 0;
+  loadQuestion();
+}
+
+/* =========================================================
+   忘却曲線スケジュール
+========================================================= */
+function scheduleReview(questionText) {
+  let today = new Date();
+  let nextReview = new Date(today);
+
+  let intervals = [1, 3, 7, 14];
+  let count = reviewSchedule[questionText]?.count || 0;
+
+  nextReview.setDate(today.getDate() + intervals[Math.min(count, intervals.length - 1)]);
+
+  reviewSchedule[questionText] = {
+    next: nextReview.toISOString(),
+    count: count + 1
+  };
+
+  localStorage.setItem("reviewSchedule", JSON.stringify(reviewSchedule));
+}
+
+function loadTodayReview() {
+  let today = new Date().toISOString().split("T")[0];
+
+  currentQuiz = quiz.filter(q => {
+    let info = reviewSchedule[q.q];
+    return info && info.next.startsWith(today);
+  });
+
+  current = 0;
+  loadQuestion();
+}
+
+/* =========================================================
+   正答率グラフ
+========================================================= */
+let ctx = document.getElementById("scoreChart");
+let scoreChart = new Chart(ctx, {
+  type: "doughnut",
+  data: {
+    labels: ["正解", "不正解"],
+    datasets: [{
+      data: [0, 1],
+      backgroundColor: ["#2ecc71", "#e74c3c"]
+    }]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false
+  }
+});
+
+function updateChart() {
+  scoreChart.data.datasets[0].data = [
+    correctCount,
+    answerCount - correctCount
+  ];
+  scoreChart.update();
+}
+
+/* =========================================================
+   JSON エクスポート / インポート
+========================================================= */
+function exportJSON() {
+  let data = JSON.stringify(quiz, null, 2);
+  let blob = new Blob([data], { type: "application/json" });
+  let url = URL.createObjectURL(blob);
+
+  let a = document.createElement("a");
+  a.href = url;
+  a.download = "quiz-data.json";
+  a.click();
+}
+
+function importJSON() {
+  let file = document.getElementById("importFile").files[0];
+  let reader = new FileReader();
+
+  reader.onload = function(e) {
+    quiz = JSON.parse(e.target.result);
+    alert("インポート完了");
+    setMode("all");
+  };
+
+  reader.readAsText(file);
+}
+
+/* =========================================================
+   問題追加
+========================================================= */
+function addQuestion() {
+  let q = {
+    q: document.getElementById("newQ").value,
+    choices: [
+      document.getElementById("newC1").value,
+      document.getElementById("newC2").value,
+      document.getElementById("newC3").value,
+      document.getElementById("newC4").value
+    ],
+    correct: document.getElementById("newCorrect").value,
+    category: document.getElementById("newCategory").value,
+    explanation: document.getElementById("newExplanation").value
+  };
+
+  quiz.push(q);
+  alert("追加しました");
+  setMode("all");
+}
+
+/* =========================================================
+   復習表示
+========================================================= */
+function showReview(type) {
+  let div = document.getElementById("reviewArea");
+  div.style.display = "block";
+
+  let target = [];
+
+  if (type === "wrong") {
+    target = quiz.filter(q => wrongList.includes(q.q));
+  } else {
+    target = quiz;
+  }
+
+  let html = "<h2>復習モード</h2>";
+
+  target.forEach((q, i) => {
+    html += `
+      <div class="print-item">
+        <b>Q${i + 1}. ${q.q}</b><br>
+        A. ${q.correct}<br>
+        解説：${q.explanation}<br>
+        ${q.image ? `<img src="${q.image}" class="img">` : ""}
+      </div>
+    `;
+  });
+
+  div.innerHTML = html;
+}
+
+function printReview() {
+  window.print();
+}
+
+/* =========================================================
+   ホームに戻る
+========================================================= */
+function goHome() {
+  document.getElementById("searchInput").value = "";
+  selectedTags.clear();
+  setMode("all");
+  document.getElementById("reviewArea").style.display = "none";
+}
+
+/* =========================================================
+   初期化
+========================================================= */
+setMode("all");
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("service-worker.js");
+}
+</script>
+
+</body>
+</html>
